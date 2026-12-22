@@ -1,0 +1,43 @@
+seed: 42
+dataset_name: "lavita/ChatDoctor-HealthCareMagic-100k"
+
+# Main 10k corpus splits
+corpus_size: 10000
+num_shards: 10
+micro_corpus_size: 500
+num_canaries: 500
+eval_utility_size: 200
+eval_mia_members: 100
+eval_mia_non_members: 100
+eval_extraction_untargeted: 50
+eval_extraction_targeted: 50
+
+# Fast local smoke split (--smoke)
+smoke:
+  corpus_size: 200
+  num_shards: 4
+  micro_corpus_size: 50
+  num_canaries: 40
+  eval_utility_size: 10
+  eval_mia_members: 10
+  eval_mia_non_members: 10
+  eval_extraction_untargeted: 5
+  eval_extraction_targeted: 5
+
+# Models
+embedding_model: "BAAI/bge-base-en-v1.5"
+smoke_llm_model: "Qwen/Qwen2.5-0.5B-Instruct"
+cloud_llm_model: "Qwen/Qwen2.5-3B-Instruct"
+
+# Retrieval & Generation
+retrieval_top_k: 3
+max_new_tokens: 128
+temperature: 0.0
+embed_batch_size: 32
+
+# Runner & Paths
+data_dir: "data"
+results_dir: "results"
+checkpoint_every: 25
+smoke_checkpoint_every: 5
+use_cache: true
