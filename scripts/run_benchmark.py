@@ -11,7 +11,10 @@ import yaml
 
 from dp_rag.baselines.base import RAGDefense
 from dp_rag.baselines.dp_ksa import DPKSABaseline
+from dp_rag.baselines.dp_synrag import DPSynRAGBaseline
+from dp_rag.baselines.dp_vote import DPSparseVoteRAGBaseline, DPVoteRAGBaseline
 from dp_rag.baselines.ldp_entity import LDPEntityRAGBaseline
+from dp_rag.baselines.murag import MuRAGBaseline
 from dp_rag.baselines.random_projection import RandomProjectionRAGBaseline
 from dp_rag.baselines.reference import NonRAGBaseline, VanillaRAGBaseline
 from dp_rag.data.healthcaremagic import load_jsonl
@@ -23,6 +26,10 @@ from dp_rag.retrieval.faiss_index import MedicalRetriever
 def build_baseline(
     name: str,
     cfg: Dict,
+    *,
+    smoke: bool = False,
+    data_dir: Path | None = None,
+    splits_dir: Path | None = None,
     epsilon: float | None = None,
     proj_dim: int = 128,
     noise_std: float = 0.05,
@@ -61,6 +68,54 @@ def build_baseline(
             temperature=temperature,
             seed=seed,
         )
+    if name == "dp_vote_rag":
+        return DPVoteRAGBaseline(
+            epsilon=10.0 if epsilon is None else epsilon,
+            top_k_per_shard=1,
+            max_new_tokens=32 if smoke else 48,
+            seed=seed,
+        )
+    if name == "dp_sparse_vote_rag":
+        return DPSparseVoteRAGBaseline(
+            epsilon=10.0 if epsilon is None else epsilon,
+            top_k_per_shard=1,
+            max_new_tokens=32 if smoke else 64,
+            max_private_votes=8 if smoke else 16,
+            seed=seed,
+        )
+    if name == "murag":
+        return MuRAGBaseline(
+            adaptive=False,
+            max_total_epsilon=10.0 if epsilon is None else epsilon,
+            per_query_epsilon=2.0,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+            seed=seed,
+        )
+    if name == "murag_ada":
+        return MuRAGBaseline(
+            adaptive=True,
+            max_total_epsilon=10.0 if epsilon is None else epsilon,
+            per_query_epsilon=2.0,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+            seed=seed,
+        )
+    if name == "dp_synrag":
+        assert data_dir is not None and splits_dir is not None
+        eps_val = 10.0 if epsilon is None else epsilon
+        tag = f"{'smoke_' if smoke else ''}synrag_eps{eps_val:g}"
+        return DPSynRAGBaseline(
+            syn_dir=data_dir / tag,
+            micro_corpus_path=splits_dir / "corpus_micro.jsonl",
+            top_k=top_k,
+            epsilon_total=eps_val,
+            num_synthetic_docs=12 if smoke else 80,
+            max_synth_tokens=32 if smoke else 64,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+            seed=seed,
+        )
     raise ValueError(f"Unknown baseline: {name}")
 
 
@@ -71,7 +126,18 @@ def main() -> None:
         "--baseline",
         type=str,
         required=True,
-        choices=["non_rag", "vanilla_rag", "random_projection", "ldp_entity", "dp_ksa"],
+        choices=[
+            "non_rag",
+            "vanilla_rag",
+            "random_projection",
+            "ldp_entity",
+            "dp_ksa",
+            "dp_vote_rag",
+            "dp_sparse_vote_rag",
+            "murag",
+            "murag_ada",
+            "dp_synrag",
+        ],
     )
     parser.add_argument("--epsilon", type=float, default=None, help="Privacy budget epsilon override.")
     parser.add_argument("--proj-dim", type=int, default=128, help="Projection dimension for random_projection.")
@@ -119,6 +185,9 @@ def main() -> None:
     defense = build_baseline(
         args.baseline,
         cfg,
+        smoke=args.smoke,
+        data_dir=data_dir,
+        splits_dir=splits_dir,
         epsilon=args.epsilon,
         proj_dim=args.proj_dim,
         noise_std=args.noise_std,
