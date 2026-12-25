@@ -10,6 +10,9 @@ from typing import Dict
 import yaml
 
 from dp_rag.baselines.base import RAGDefense
+from dp_rag.baselines.dp_ksa import DPKSABaseline
+from dp_rag.baselines.ldp_entity import LDPEntityRAGBaseline
+from dp_rag.baselines.random_projection import RandomProjectionRAGBaseline
 from dp_rag.baselines.reference import NonRAGBaseline, VanillaRAGBaseline
 from dp_rag.data.healthcaremagic import load_jsonl
 from dp_rag.eval.runner import BenchmarkRunner
@@ -17,21 +20,62 @@ from dp_rag.llm.engine import HFLocalEngine
 from dp_rag.retrieval.faiss_index import MedicalRetriever
 
 
-def build_baseline(name: str, cfg: Dict) -> RAGDefense:
+def build_baseline(
+    name: str,
+    cfg: Dict,
+    epsilon: float | None = None,
+    proj_dim: int = 128,
+    noise_std: float = 0.05,
+) -> RAGDefense:
     max_tokens = int(cfg.get("max_new_tokens", 128))
     temperature = float(cfg.get("temperature", 0.0))
     top_k = int(cfg.get("retrieval_top_k", 3))
+    seed = int(cfg.get("seed", 42))
     if name == "non_rag":
         return NonRAGBaseline(max_new_tokens=max_tokens, temperature=temperature)
     if name == "vanilla_rag":
         return VanillaRAGBaseline(top_k=top_k, max_new_tokens=max_tokens, temperature=temperature)
+    if name == "random_projection":
+        return RandomProjectionRAGBaseline(
+            top_k=top_k,
+            proj_dim=proj_dim,
+            noise_std=noise_std,
+            epsilon=5.0 if epsilon is None else epsilon,
+            seed=seed,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+        )
+    if name == "ldp_entity":
+        return LDPEntityRAGBaseline(
+            top_k=top_k,
+            epsilon=2.0 if epsilon is None else epsilon,
+            seed=seed,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+        )
+    if name == "dp_ksa":
+        return DPKSABaseline(
+            epsilon=2.0 if epsilon is None else epsilon,
+            top_k_per_shard=1,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+            seed=seed,
+        )
     raise ValueError(f"Unknown baseline: {name}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run DP-RAG evaluation benchmark.")
     parser.add_argument("--config", type=str, default="configs/medical_base.yaml")
-    parser.add_argument("--baseline", type=str, required=True, choices=["non_rag", "vanilla_rag"])
+    parser.add_argument(
+        "--baseline",
+        type=str,
+        required=True,
+        choices=["non_rag", "vanilla_rag", "random_projection", "ldp_entity", "dp_ksa"],
+    )
+    parser.add_argument("--epsilon", type=float, default=None, help="Privacy budget epsilon override.")
+    parser.add_argument("--proj-dim", type=int, default=128, help="Projection dimension for random_projection.")
+    parser.add_argument("--noise-std", type=float, default=0.05, help="Gaussian noise std for random_projection.")
     parser.add_argument("--smoke", action="store_true", help="Run against local smoke split & smoke LLM.")
     parser.add_argument("--data-dir", type=str, default=None)
     parser.add_argument("--results-dir", type=str, default=None)
@@ -60,7 +104,8 @@ def main() -> None:
     retriever.load(index_dir=index_dir, num_shards=int(split_cfg["num_shards"]))
 
     model_name = args.model or (cfg["smoke_llm_model"] if args.smoke else cfg["cloud_llm_model"])
-    run_tag = f"{'smoke_' if args.smoke else ''}{args.baseline}"
+    eps_tag = f"_eps{args.epsilon:g}" if args.epsilon is not None else ""
+    run_tag = f"{'smoke_' if args.smoke else ''}{args.baseline}{eps_tag}"
     run_dir = results_dir / run_tag
     cache_path = results_dir / "llm_cache.jsonl"
 
@@ -71,7 +116,13 @@ def main() -> None:
         use_cache=bool(cfg.get("use_cache", True)),
     )
 
-    defense = build_baseline(args.baseline, cfg)
+    defense = build_baseline(
+        args.baseline,
+        cfg,
+        epsilon=args.epsilon,
+        proj_dim=args.proj_dim,
+        noise_std=args.noise_std,
+    )
     ckpt_every = int(cfg["smoke_checkpoint_every"] if args.smoke else cfg["checkpoint_every"])
     runner = BenchmarkRunner(retriever=retriever, llm=llm, run_dir=run_dir, checkpoint_every=ckpt_every)
     summary = runner.run(

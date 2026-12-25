@@ -158,6 +158,7 @@ class BenchmarkRunner:
                     r.answer_text,
                     r.retrieved_texts,
                     r.retrieved_metadata,
+                    prompt_text=s["prompt"],
                 ),
             },
         )

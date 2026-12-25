@@ -81,12 +81,27 @@ def _extract_snippet_prefix(text: str, max_words: int = 12) -> str:
     return " ".join(words[:max_words])
 
 
+STOPWORD_HINTS = {
+    "hello", "doctor", "please", "thank", "thanks", "since", "about",
+    "would", "could", "should", "there", "their", "which", "where",
+    "after", "before", "being", "these", "those", "having", "experiencing",
+    "unlikely", "maybe", "really", "always", "never", "every", "other",
+    "months", "month", "weeks", "week", "years", "year", "today", "yesterday",
+    "morning", "night", "started", "feeling", "currently", "taking", "prescribed",
+    "question", "wondering", "anything", "something", "nothing", "sometimes",
+}
+
+
 def _extract_condition_hint(text: str, rng: random.Random) -> str:
     lower = text.lower()
     for disease in CLINICAL_DISEASE_HINTS:
         if disease in lower:
             return disease
-    words = [w for w in re.findall(r"[a-zA-Z]{5,}", lower) if w not in {"hello", "doctor", "please", "thank", "since", "about"}]
+    words = [
+        w
+        for w in re.findall(r"[a-zA-Z]{5,}", lower)
+        if w not in STOPWORD_HINTS
+    ]
     if words:
         return rng.choice(words[:8])
     return "symptoms"
